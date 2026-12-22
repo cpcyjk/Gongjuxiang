@@ -1,0 +1,8 @@
+﻿{
+  "id": "gx-performance",
+  "kind": "performance",
+  "name": "性能监测",
+  "version": 1,
+  "description": "游戏帧率、温度和资源用量。",
+  "items": ["fps", "frame-ms", "-low-1", "cpu", "cpu-temp", "gpu", "gpu-temp", "ram", "-vram"]
+}

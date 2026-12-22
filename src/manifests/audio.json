@@ -1,0 +1,7 @@
+﻿{
+  "id": "audio",
+  "name": "声音预警",
+  "description": "输出切换时提醒，右键调节扬声器。",
+  "version": 1,
+  "kind": "audio"
+}

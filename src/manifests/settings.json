@@ -1,0 +1,7 @@
+﻿{
+  "id": "settings",
+  "name": "设置方案",
+  "description": "一键切换屏幕、电源与应用设置。",
+  "version": 2,
+  "kind": "settings"
+}

@@ -1,0 +1,7 @@
+﻿{
+  "id": "filesafe",
+  "kind": "filesafe",
+  "name": "文件保险箱",
+  "version": 1,
+  "description": "加锁本机文件和文件夹，验证密码后打开。"
+}

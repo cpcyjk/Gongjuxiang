@@ -1,0 +1,7 @@
+﻿{
+  "id": "vault",
+  "name": "账户文档",
+  "description": "加密保存网站与软件的账号密码。",
+  "version": 1,
+  "kind": "vault"
+}

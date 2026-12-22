@@ -1,0 +1,17 @@
+﻿工具箱扩展兼容补丁 1.1.1　|　组件来源与许可说明
+
+随包组件
+主程序、工具箱图标、清单、配置断网程序及卸载收尾组件来自本项目，使用 Windows 自带 .NET Framework 4.8 的 C# 编译器构建。性能监测模块由本项目实现，未引入外部 NuGet 包、DLL、内核驱动、字体、遥测工具或第三方二进制。扩展包是纯清单。Gx.Metrics.dll 为本项目自产独立组件，主程序在加载前按 SHA-256 核验。不包含 MSI Afterburner、RTSS、PresentMon 或 WinRing0。
+
+系统接口
+Windows 原生 ETW、DXGI、PDH、WMI、Win32、Windows Forms 以及系统字体由用户当前操作系统提供，按系统许可使用。
+https://learn.microsoft.com/windows/win32/api/evntrace/nf-evntrace-starttracew
+https://learn.microsoft.com/windows/win32/api/evntrace/nf-evntrace-enabletraceex2
+https://learn.microsoft.com/windows/win32/api/pdh/nf-pdh-pdhaddenglishcounterw
+
+可选的本机接口
+如果显卡驱动已在系统目录提供 NVIDIA Management Library，调用该库的只读设备名称、温度、占用和显存查询接口。库和驱动由设备厂商提供，未复制、分发或下载，许可与版本随本机驱动。优先使用显存接口 v2，旧版回退 v1。
+https://docs.nvidia.com/deploy/nvml-api/
+如已有监测软件通过本地 WMI 提供 CPU 传感器，工具箱可读取 root\LibreHardwareMonitor 和 root\OpenHardwareMonitor 中标注 CPU 的温度。不捆绑或启动此类软件。无可用传感器时仍可使用其他项目。
+
+上述网址只供查阅。软件运行与构建均不访问这些网址。测试程序仅用于验证，不包含在运行包中。

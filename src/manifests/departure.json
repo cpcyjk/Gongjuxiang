@@ -1,0 +1,12 @@
+﻿{
+  "id": "departure",
+  "name": "出门清单",
+  "description": "记录出门前需要完成的事项。",
+  "version": 1,
+  "kind": "checklist",
+  "items": [
+    "保存工作文档",
+    "备份重要文件",
+    "检查电源与外设"
+  ]
+}

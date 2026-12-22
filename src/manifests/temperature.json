@@ -1,0 +1,11 @@
+﻿{
+  "id": "temperature",
+  "kind": "converter",
+  "version": 1,
+  "name": "温度换算",
+  "description": "将摄氏温度换算为华氏温度。",
+  "from": "摄氏度 °C",
+  "to": "°F",
+  "factor": 1.8,
+  "offset": 32
+}

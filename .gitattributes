@@ -1,0 +1,5 @@
+* -text
+*.ico binary
+*.md text eol=lf
+*.yml text eol=lf
+# Preserve original bytes for compiler inputs and embedded package manifests.
