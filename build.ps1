@@ -31,8 +31,9 @@ try {
     foreach($path in (@(Get-ChildItem '.\release\packages\*.zip') + @(Get-ChildItem "$dist\*.zip" | Where-Object { $_.Name -in $names[1..4] }))) {
         $z = [IO.Compression.ZipFile]::OpenRead($path.FullName)
         try {
-            if ($z.Entries.Count -ne 1 -or $z.Entries[0].FullName -cne 'manifest.json') { throw "清单结构错误 $path" }
-            $reader = [IO.StreamReader]::new($z.Entries[0].Open())
+            $expected = if ($path.Name -eq '性能监测.zip') { @('manifest.json','Gx.Metrics.dll','signature.bin') } else { @('manifest.json') }
+            if ($z.Entries.Count -ne $expected.Count -or (Compare-Object -CaseSensitive $expected @($z.Entries.FullName))) { throw "清单结构错误 $path" }
+            $reader = [IO.StreamReader]::new($z.GetEntry("manifest.json").Open())
             try { $m = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
             if (!$m.id -or !$m.kind) { throw "无效清单 $path" }
             Write-Output "OK $($m.id)"

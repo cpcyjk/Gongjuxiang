@@ -1,6 +1,6 @@
 # 拖放扩展开发
 
-工具箱读取 ZIP 根目录唯一的 `manifest.json`。清单使用 UTF-8，最大 32 KB，ZIP 最大 128 KB。不要包含父文件夹、脚本或程序。所有内置和示例清单位于 [src/manifests](src/manifests)。
+自制普通扩展使用 ZIP 根目录唯一的 `manifest.json`。清单使用 UTF-8，最大 32 KB，ZIP 最大 128 KB。不要包含父文件夹、脚本或程序。所有内置和示例清单位于 [src/manifests](src/manifests)。
 
 ## 制作清单工具
 
@@ -22,6 +22,10 @@
 - id 长度 2 至 40，以小写英文字母开头，后续可使用小写字母、数字或短横线。version 从整数 1 开始。
 - checklist 接受 1 至 100 个不重复的字符串。converter 通过 from、to、factor 和 offset 定义单位与线性换算，参见[温度换算](src/manifests/temperature.json)。
 - vault、settings、audio 对应随程序提供的三个包。filesafe 和 performance 需要宿主已有的对应实现。性能监测由 [OptionalTool.cs](src/OptionalTool.cs) 核验配套组件。新增原生能力需要修改并重新构建宿主。
+
+## 性能监测单包更新
+
+性能监测 v4 起使用固定格式的签名 ZIP。主程序内置发布公钥，签名验证通过后加载配套组件。自行创建发布身份时请妥善保管 private 目录，避免向他人分发私钥。详情见[构建说明](构建说明.md)。
 
 ## 开发目录
 

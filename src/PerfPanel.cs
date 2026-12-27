@@ -53,8 +53,8 @@ static class PerfPanel
         readonly Preview view=new Preview();
         readonly MonoCheckedList metrics=new MonoCheckedList{CheckOnClick=true,IntegralHeight=false};
         readonly MonoCheckBox enabled=new MonoCheckBox{Text="启用性能监测"};
-        readonly Panel[] pages=new Panel[3];
-        readonly Button[] tabs=new Button[3];
+        readonly Panel[] pages=new Panel[4];
+        readonly Button[] tabs=new Button[4];
         readonly ListBox rules=new ListBox{IntegralHeight=false,HorizontalScrollbar=true};
         readonly Label state=AccessUI.Note("",25,67,500,32);
         readonly Label saveState=AccessUI.Note("",26,510,524,41);
@@ -65,8 +65,8 @@ static class PerfPanel
         bool populating;
         sealed class Rule
         {
-            internal bool allow; internal string path;
-            public override string ToString(){return (allow?"包含　":"排除　")+path;}
+            internal bool allow,fit; internal string path;
+            public override string ToString(){return (fit?"无边框　":allow?"包含　":"排除　")+path;}
         }
         public Editor(PerfHost h)
         {
@@ -78,19 +78,19 @@ static class PerfPanel
             enabled.Bounds=new Rectangle(622,26,188,44);
             f.Controls.Add(enabled);
             enabled.CheckedChanged+=(s,e)=>saveState.Text=enabled.Checked?"保存后开始采样。关闭主窗口可在托盘继续运行。":"保存后关闭悬浮窗和全部采样进程。";
-            string[] titles={"悬浮窗","游戏识别","传感器诊断"};
-            for(int i=0;i<3;i++)
+            string[] titles={"悬浮窗","游戏识别","传感器诊断","显示模式"};
+            for(int i=0;i<4;i++)
             {
                 int j=i;
                 tabs[i]=UI.Button(titles[i],25+i*137,111,131,()=>Select(j));
                 var page=new Panel{Bounds=new Rectangle(24,163,784,326),Visible=i==0};
                 pages[i]=page; f.Controls.Add(tabs[i]);f.Controls.Add(page);
             }
-            Options(pages[0]);Rules(pages[1]);Health(pages[2]);
+            Options(pages[0]);Rules(pages[1]);Health(pages[2]);Modes(pages[3]);
             var close=AccessUI.Cancel(f,560,513,106);close.Text="关闭";
             var save=UI.Button("保存设置",678,513,130,Save);
             f.Controls.AddRange(new Control[]{saveState,close,save});
-            saveState.Text="默认关闭。独占全屏若无法显示，请切换到无边框全屏。";
+            saveState.Text="可在「显示模式」测试悬浮窗，在「游戏识别」设置无边框。";
             f.Shown+=(s,e)=>{
                 Select(0);Refresh();
                 var area=Screen.FromControl(f).WorkingArea;
@@ -106,7 +106,7 @@ static class PerfPanel
         void Select(int index)
         {
             selected=index;
-            for(int i=0;i<3;i++){pages[i].Visible=i==index;tabs[i].Tag=i==index?"active":"secondary";}
+            for(int i=0;i<4;i++){pages[i].Visible=i==index;tabs[i].Tag=i==index?"active":"secondary";}
             Theme.Apply(f);Refresh();
         }
         void Save()
@@ -114,6 +114,7 @@ static class PerfPanel
             draft.Enabled=enabled.Checked;
             draft.Include=paths.Where(a=>a.allow).Select(a=>a.path).ToArray();
             draft.Exclude=paths.Where(a=>!a.allow).Select(a=>a.path).ToArray();
+            draft.Borderless=paths.Where(a=>a.allow&&a.fit).Select(a=>a.path).ToArray();
             draft.Validate();
             bool changed=PerfConfig.Encode(host.Config)!=PerfConfig.Encode(draft);
             if(changed||host.Fault!=""||host.Config.Enabled && host.WorkerId==0)
@@ -136,7 +137,16 @@ static class PerfPanel
             view.Config=draft;view.Bounds=new Rectangle(479,39,304,232);
             page.Controls.Add(UI.Label("实时预览",478,0,220,30,11));
             page.Controls.Add(view);
-            page.Controls.Add(AccessUI.Note("未采到的项目显示 —，预览会按窗口缩放。",479,275,304,48));
+            var clear=new MonoCheckBox{Text="透明背景",Checked=draft.TransparentBackground,Bounds=new Rectangle(479,281,152,42)};
+            page.Controls.Add(clear);
+            var outline=new MonoCheckBox{Text="文字描边",Checked=draft.TextOutline,Enabled=clear.Checked,Bounds=new Rectangle(636,281,145,42)};
+            page.Controls.Add(outline);
+            outline.CheckedChanged+=(s,e)=>{
+                draft.TextOutline=outline.Checked;
+                view.Invalidate();
+                saveState.Text=outline.Checked?"已开启文字描边。请保存设置。":"透明背景下只显示文字和数值。请保存设置。";
+            };
+            clear.CheckedChanged+=(s,e)=>outline.Enabled=clear.Checked;
             Combo(page,"停靠",40,PerfConfig.Corners,draft.Corner,i=>draft.Corner=i);
             Combo(page,"刷新",80,new[]{"0.5 秒","1 秒","1.5 秒","2 秒"},draft.Refresh/500-1,i=>draft.Refresh=(i+1)*500);
             Num(page,"字号",120,9,26,draft.Size,n=>draft.Size=n);
@@ -154,6 +164,15 @@ static class PerfPanel
                         view.Invalidate();
                     }
                 });
+                if(!ink){
+                    btn.Enabled=!clear.Checked;
+                    clear.CheckedChanged+=(s,e)=>{
+                        draft.TransparentBackground=clear.Checked;
+                        btn.Enabled=!clear.Checked;
+                        view.Invalidate();
+                        saveState.Text=clear.Checked?"可取消「文字描边」，仅保留文字和数值。":"已恢复原有背景色。请保存设置。";
+                    };
+                }
                 page.Controls.Add(btn);
             }
         }
@@ -195,13 +214,19 @@ static class PerfPanel
         void Rules(Panel p)
         {
             p.Controls.Add(UI.Label("自动识别前台游戏",0,0,620,32,12));
-            p.Controls.Add(AccessUI.Note("通常无需添加规则。包含可强制显示，排除可消除误判。规则只匹配本机程序的完整路径，不会启动程序。",1,36,775,45));
+            p.Controls.Add(AccessUI.Note("选中已包含的游戏，点「切换自动无边框」并保存。请先在游戏中关闭全屏。再次点击可取消适配。",1,36,775,45));
             rules.Bounds=new Rectangle(1,92,781,170);p.Controls.Add(rules);
-            paths.AddRange(draft.Include.Select(x=>new Rule{path=x,allow=true}));
+            paths.AddRange(draft.Include.Select(x=>new Rule{path=x,allow=true,fit=draft.Expand(x)}));
             paths.AddRange(draft.Exclude.Select(x=>new Rule{path=x,allow=false}));
             foreach(var r in paths)rules.Items.Add(r);
             p.Controls.Add(AccessUI.Light("添加包含",1,284,130,()=>AddRule(true)));
             p.Controls.Add(AccessUI.Light("添加排除",141,284,130,()=>AddRule(false)));
+            p.Controls.Add(AccessUI.Light("切换自动无边框",285,284,182,()=>{
+                int i=rules.SelectedIndex;
+                if(i<0||!paths[i].allow){saveState.Text="请先选中一条包含规则。";return;}
+                paths[i].fit=!paths[i].fit;rules.Items[i]=paths[i];
+                saveState.Text=paths[i].fit?"保存后，该游戏的普通窗口将自动铺满屏幕。":"保存后恢复标准窗口。";
+            }));
             p.Controls.Add(AccessUI.Light("移除选中规则",624,284,158,()=>{
                 int i=rules.SelectedIndex;if(i>=0){paths.RemoveAt(i);rules.Items.RemoveAt(i);}
             }));
@@ -218,6 +243,29 @@ static class PerfPanel
                 var r=new Rule{allow=allow,path=picker.FileName};paths.Add(r);rules.SelectedIndex=rules.Items.Add(r);
             }
         }
+        PerfOverlay testHud;
+        long testStart;
+        readonly Label info=AccessUI.Note("",2,213,770,55);
+        void Modes(Panel p)
+        {
+            p.Controls.Add(UI.Label("显示范围",1,0,260,34,12));
+            var mode=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,Bounds=new Rectangle(1,42,300,36)};
+            mode.Items.AddRange(new[]{"自动识别游戏","仅包含的游戏","始终显示（含桌面）"});
+            mode.SelectedIndex=draft.DisplayMode;
+            mode.SelectedIndexChanged+=(s,e)=>draft.DisplayMode=mode.SelectedIndex;
+            p.Controls.Add(mode);
+            p.Controls.Add(AccessUI.Note("自动识别结合帧提交与 3D 活动。仅包含模式只看「游戏识别」中的包含规则。始终显示会在普通桌面上显示硬件读数。",1,89,770,53));
+            p.Controls.Add(AccessUI.Note("土豆兄弟：在游戏中关闭全屏，在「游戏识别」选中 Brotato.exe，切换自动无边框并保存。关闭监测或取消该规则可还原窗口。",1,151,770,58));
+            p.Controls.Add(info);
+            p.Controls.Add(AccessUI.Light("测试显示 5 秒",1,282,180,()=>{
+                if(testHud!=null)testHud.Dispose();
+                testHud=new PerfOverlay(draft);
+                var preview=new PerfReport{Values=new[]{"60","16.7 ms","55","32%","52 °C","46%","60 °C","8/16 GiB","2/8 GiB"}};
+                testHud.Place(f.Handle,Screen.FromControl(f).Bounds,preview);
+                testStart=System.Diagnostics.Stopwatch.GetTimestamp();
+            }));
+            p.Controls.Add(AccessUI.Note("测试显示示例读数，不启动采样。",198,278,555,45));
+        }
         void Health(Panel p)
         {
             p.Controls.Add(UI.Label("采样状态",0,0,552,34,12));
@@ -233,12 +281,14 @@ static class PerfPanel
         }
         void Refresh()
         {
+            if(testHud!=null && (PerfWorker.Age(testStart)>=5000||GameWindow.GetForegroundWindow()!=f.Handle)){testHud.Dispose();testHud=null;}
             string text=host.Status;
             state.Text="●  "+text;
             var v=host.Last;
             if(PerfWorker.Age(host.LastAt)>3200)v=new PerfReport();
             if(view.Report!=v){view.Report=v;view.Invalidate();}
             auth.Enabled=host.Config.Enabled&&host.LastAt!=0&&!v.Trace.Contains("已获")&&!v.Trace.Contains("等待 Windows")&&!v.Trace.Contains("就绪")&&!v.Trace.Contains("已筛选");
+            info.Text=String.IsNullOrEmpty(v.DisplayInfo)?"独占全屏可能遮挡悬浮窗。自动无边框只调整已指定的窗口。":v.DisplayInfo;
             if(selected!=2)return;
             var a=v.Values;
             string details=
@@ -251,6 +301,6 @@ static class PerfPanel
             if(diagnosis.Text!=details)diagnosis.Text=details;
         }
         public void Display(Form owner){if(owner.Visible)f.ShowDialog(owner);else f.ShowDialog();}
-        public void Dispose(){timer.Dispose();f.Dispose();}
+        public void Dispose(){timer.Dispose();if(testHud!=null)testHud.Dispose();f.Dispose();}
     }
 }

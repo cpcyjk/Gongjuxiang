@@ -1,7 +1,7 @@
-﻿工具箱扩展兼容补丁 1.1.1　|　组件来源与许可说明
+﻿工具箱扩展兼容补丁 1.1.4　|　组件来源与许可说明
 
 随包组件
-主程序、工具箱图标、清单、配置断网程序及卸载收尾组件来自本项目，使用 Windows 自带 .NET Framework 4.8 的 C# 编译器构建。性能监测模块由本项目实现，未引入外部 NuGet 包、DLL、内核驱动、字体、遥测工具或第三方二进制。扩展包是纯清单。Gx.Metrics.dll 为本项目自产独立组件，主程序在加载前按 SHA-256 核验。不包含 MSI Afterburner、RTSS、PresentMon 或 WinRing0。
+主程序、工具箱图标、清单、配置断网程序及卸载收尾组件来自本项目，使用 Windows 自带 .NET Framework 4.8 的 C# 编译器构建。性能监测模块由本项目实现，未引入外部 NuGet 包、DLL、内核驱动、字体、遥测工具或第三方二进制。普通扩展包是纯清单。性能监测 v4 起的 ZIP 包含清单、自产 Gx.Metrics.dll 和离线签名，旧清单使用配套组件的内置校验值。不包含 MSI Afterburner、RTSS、PresentMon 或 WinRing0。
 
 系统接口
 Windows 原生 ETW、DXGI、PDH、WMI、Win32、Windows Forms 以及系统字体由用户当前操作系统提供，按系统许可使用。

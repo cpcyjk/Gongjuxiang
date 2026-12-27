@@ -11,22 +11,22 @@ internal interface IOptionalTool : IDisposable
 {
     void Load(Package manifest, bool deploying);
     void Show(Form owner);
+    string DisplayNotice {get;}
     void Pulse();
     void Suspend();
     int Worker(string[] args);
 }
 
-// Never derive executable code, paths or type names from a ZIP or a user setting.
-// The module is a separate, trusted build artifact and is bound to this build by SHA-256.
+// v1-v3 use the embedded digest. v4+ use a pinned publisher key and a fixed entry point.
 internal static class OptionalTool
 {
     internal const string Kind="performance", Id="gx-performance";
     internal static string ManifestPath {get{return Path.Combine(Data.Dir("features"),"performance.zip");}}
     static readonly string[] metrics={"fps","frame-ms","low-1","cpu","cpu-temp","gpu","gpu-temp","ram","vram"};
     internal static int IndexOf(string name){return Array.IndexOf(metrics,name.TrimStart('-'));}
-    internal static void Validate(Package p)
+    internal static void Validate(Package p,bool signed=false)
     {
-        if(p.kind!=Kind || p.id!=Id || p.name!="性能监测" || p.version!=1 || p.items==null ||
+        if(p.kind!=Kind || p.id!=Id || p.name!="性能监测" || (signed?p.version<4:p.version<1 || p.version>3) || p.items==null ||
            p.items.Length!=metrics.Length || p.items.Any(x=>string.IsNullOrEmpty(x)||x.StartsWith("--")||IndexOf(x)<0) ||
            p.items.Select(IndexOf).Distinct().Count()!=metrics.Length || p.items.All(x=>x.StartsWith("-")) ||
            !string.IsNullOrEmpty(p.from)||!string.IsNullOrEmpty(p.to)||p.factor!=0||p.offset!=0)
@@ -38,12 +38,29 @@ internal static class OptionalTool
         string path=ManifestPath;
         if(!File.Exists(path))return null;
         SafeStore.LocalPath(path);
+        var bundle=SignedMetrics.Installed();
+        if(bundle!=null)return bundle.Manifest;
         Package p=Package.Load(path); Validate(p);
         return p;
     }
     static Type verified;
+    static Type active;
+    static byte[] lastDigest;
+    internal static IOptionalTool OpenBundle(SignedMetrics pack){
+        using(var hash=SHA256.Create()){
+            var digest=hash.ComputeHash(pack.Module);
+            if(active==null||!digest.SequenceEqual(lastDigest)){
+                var type=Assembly.Load(pack.Module).GetType("MetricsModule",true);
+                if(!typeof(IOptionalTool).IsAssignableFrom(type))throw new InvalidDataException("性能监测接口不兼容，请升级工具箱。");
+                active=type;lastDigest=digest;
+            }
+        }
+        return (IOptionalTool)Activator.CreateInstance(active,true);
+    }
     internal static IOptionalTool Create()
     {
+        var pack=SignedMetrics.Installed();
+        if(pack!=null)return OpenBundle(pack);
         if(verified==null)
         {
             string file=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Gx.Metrics.dll");

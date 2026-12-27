@@ -271,9 +271,16 @@ class Home : ThemedWindow
         finally { if (!quitting) { timer.Start(); if(performance!=null)performance.Pulse(); } }
     }
 
+    string displayWarning="";
     void Tick()
     {
-        if(performance!=null)performance.Pulse();
+        if(performance!=null){
+            performance.Pulse();
+            var tip=performance.DisplayNotice??"";
+            if(tip!=displayWarning && (tip.StartsWith("检测到独占")||tip.Contains("回退")||tip.Contains("未接受")))
+                tray.ShowBalloonTip(4000,"性能监测",tip,ToolTipIcon.Info);
+            displayWarning=tip;
+        }
         if (uninstallRequest != null && uninstallRequest.WaitOne(0))
         {
             BeginUninstall();
@@ -371,10 +378,13 @@ class Home : ThemedWindow
         {
             using (var incoming = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                if (incoming.Length > 131072) throw new InvalidDataException("扩展包超过 128 KB。");
+                if (incoming.Length > SignedMetrics.Limit) throw new InvalidDataException("扩展包过大。");
                 using (var copy = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     incoming.CopyTo(copy);
             }
+            var raw=File.ReadAllBytes(tmp);
+            var signed=SignedMetrics.Read(raw);
+            if(signed!=null){DeploySigned(signed,raw);return;}
             var p = Package.Load(tmp);
             bool safe = p.kind == SafeShell.Feature;
             if (new[] { "vault", "audio", "settings" }.Contains(p.id))
@@ -404,12 +414,47 @@ class Home : ThemedWindow
     }
 
 
+    void DeploySigned(SignedMetrics bundle,byte[] raw)
+    {
+        string path=OptionalTool.ManifestPath;
+        SafeStore.LocalPath(path);
+        var previous=OptionalTool.Read();
+        if(previous!=null&&previous.version>=bundle.Manifest.version){
+            tray.ShowBalloonTip(2200,"工具箱","已安装相同或更新的性能监测。",ToolTipIcon.Info);
+            return;
+        }
+        byte[] backup=previous==null?null:File.ReadAllBytes(path);
+        var next=OptionalTool.OpenBundle(bundle);
+        bool written=false;
+        try{
+            DetachMonitor();
+            Data.Write(path,raw);
+            written=true;
+            next.Load(bundle.Manifest,previous==null);
+            performance=next;
+        }catch{
+            next.Dispose();
+            if(written){
+                if(backup!=null)Data.Write(path,backup);
+                else File.Delete(path);
+            }
+            Reload();
+            throw;
+        }
+        Reload();
+        var card=shelf.Controls.OfType<ToolCard>().FirstOrDefault(x=>x.Tag as string==OptionalTool.Kind);
+        if(card!=null){shelf.ScrollControlIntoView(card);card.Focus();}
+        tray.ShowBalloonTip(2300,"工具箱","性能监测 v"+bundle.Manifest.version+(previous==null?" 已安装，默认关闭。":" 已更新，保留原设置。"),ToolTipIcon.Info);
+    }
+
     void DeployMonitor(Package p,string temp,bool dropped)
     {
         string path=OptionalTool.ManifestPath;
         SafeStore.LocalPath(path);
         if(!dropped && Notice.Show(this,"部署「性能监测」？安装后默认关闭，需自行勾选启用。","部署扩展包",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
         bool already=performance!=null && File.Exists(path);
+        if(already && OptionalTool.Read().version<p.version)
+            Data.Write(path,File.ReadAllBytes(temp));
         if(!already)
         {
             if(performance!=null){performance.Dispose();performance=null;}
@@ -608,4 +653,3 @@ class Home : ThemedWindow
         }
     }
 }
-

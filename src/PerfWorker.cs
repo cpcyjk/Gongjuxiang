@@ -27,6 +27,8 @@ internal static class GameWindow
     static readonly string[] excluded={"explorer","shellexperiencehost","startmenuexperiencehost","searchhost","searchapp","applicationframehost","dwm","taskmgr","textinputhost","systemsettings","lockapp","widgets","gamebar","gamebarftserver","msedge","msedgewebview2","chrome","firefox","opera","brave","vivaldi","iexplore","browser","arc","qqbrowser","360se","360chrome","potplayermini64","potplayermini","vlc","wmplayer","mpv","mpc-hc64","mpc-be64","moviesandtv","microsoft.media.player","mediaplayer","video.ui","bilibili","photos","steamwebhelper","discord","code","teams","ms-teams","wechat","weixin","qq","windowsTerminal","powerpnt","winword","excel","devenv","obs64","codex"};
     static int cached=-1;
     static string path="";
+    internal static bool Blocked;
+    internal static string CurrentPath {get{return path;}}
     internal static float Scale(IntPtr window)
     {
         try
@@ -38,7 +40,7 @@ internal static class GameWindow
     }
     internal static int Find(int owner,int self,PerfConfig cfg,out IntPtr window,out Rectangle area,out bool included)
     {
-        area=Rectangle.Empty;included=false;
+        area=Rectangle.Empty;included=false;Blocked=false;
         window=GetForegroundWindow();int pid,cloaked;
         if(window==IntPtr.Zero||GetWindowThreadProcessId(window,out pid)==0||pid<=4||pid==owner||pid==self||
            IsIconic(window)||!IsWindowVisible(window)||(DwmGetWindowAttribute(window,14,out cloaked,4)==0&&cloaked!=0))
@@ -55,7 +57,7 @@ internal static class GameWindow
             }finally{CloseHandle(h);}
         }
         if(!PerfConfig.LocalExe(path)||string.Equals(path,Application.ExecutablePath,StringComparison.OrdinalIgnoreCase)||
-            cfg.Exclude.Contains(path,StringComparer.OrdinalIgnoreCase))return 0;
+            (Blocked=cfg.Exclude.Contains(path,StringComparer.OrdinalIgnoreCase)))return 0;
         included=cfg.Include.Contains(path,StringComparer.OrdinalIgnoreCase);
         if(!included && excluded.Contains(Path.GetFileNameWithoutExtension(path),StringComparer.OrdinalIgnoreCase))return 0;
         Rect r;Point p=new Point();
@@ -82,13 +84,27 @@ internal static class Hud
         using(var near=new StringFormat{LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap})
         using(var far=new StringFormat{Alignment=StringAlignment.Far,LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap})
         {
-            g.FillRectangle(bg,r);g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
+            if(!c.TransparentBackground)g.FillRectangle(bg,r);
+            g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
             float y=r.Y+u*.45f;
             foreach(int i in c.Order)
             {
                 if(!c.Show[i])continue;
                 var line=new RectangleF(r.X+u*.72f,y,r.Width-u*1.44f,u*1.86f);
-                g.DrawString(PerfConfig.Labels[i],font,dim,line,near);
+                if(c.TransparentBackground && c.TextOutline){
+                    var ink=fg.Color;
+                    var outline=ink.R*299+ink.G*587+ink.B*114>=140000?Color.Black:Color.White;
+                    float radius=Math.Max(1f,scale*.8f);
+                    using(var edge=new SolidBrush(Color.FromArgb(190,outline))){
+                        for(int j=0;j<8;j++){
+                            double angle=j*Math.PI/4;
+                            var offset=line;offset.Offset(radius*(float)Math.Cos(angle),radius*(float)Math.Sin(angle));
+                            g.DrawString(PerfConfig.Labels[i],font,edge,offset,near);
+                            g.DrawString(d.Values[i],numbers,edge,offset,far);
+                        }
+                    }
+                }
+                g.DrawString(PerfConfig.Labels[i],font,c.TransparentBackground?fg:dim,line,near);
                 g.DrawString(d.Values[i],numbers,fg,line,far);
                 y+=u*1.86f;
             }
@@ -110,16 +126,64 @@ internal sealed class PerfOverlay : Form
         base.WndProc(ref msg);
     }
     PerfConfig cfg;
-    internal void Style(PerfConfig next){cfg=next; BackColor=PerfConfig.ColorOf(cfg.Paper);Opacity=cfg.Alpha/100.0;Invalidate();}
+    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h,uint color,byte alpha,uint flags);
+    void ApplyAlpha(){
+        if(IsHandleCreated&&!cfg.TransparentBackground)SetLayeredWindowAttributes(Handle,0,(byte)Math.Round(cfg.Alpha*2.55),2);
+    }
+    protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);if(cfg!=null)ApplyAlpha();}
+    internal void Style(PerfConfig next){
+        bool reset=cfg.TransparentBackground!=next.TransparentBackground;
+        if(reset)Hide();
+        cfg=next;BackColor=PerfConfig.ColorOf(cfg.Paper);
+        // A window that has used constant alpha needs a fresh layered handle.
+        if(reset && IsHandleCreated)RecreateHandle();
+        ApplyAlpha();Invalidate();
+    }
+    [StructLayout(LayoutKind.Sequential,Pack=1)]
+    struct Blend { public byte op,flags,alpha,format; }
+    [DllImport("user32.dll",SetLastError=true)] static extern bool UpdateLayeredWindow(IntPtr hwnd,IntPtr dst,ref Point where,ref Size size,IntPtr src,ref Point from,uint key,ref Blend blend,uint flags);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr dc);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc,IntPtr obj);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
+    internal Bitmap RenderLayer(Size size){
+        var b=new Bitmap(size.Width,size.Height,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        try{
+            using(var g=Graphics.FromImage(b)){
+                g.Clear(Color.Transparent);
+                Hud.Draw(g,new Rectangle(Point.Empty,size),cfg,sample,scale);
+            }
+            return b;
+        }catch{b.Dispose();throw;}
+    }
+    internal bool PresentLayer(Rectangle pos){
+        Point where=pos.Location,from=Point.Empty;Size size=pos.Size;
+        var blend=new Blend{alpha=(byte)Math.Round(cfg.Alpha*2.55),format=1};
+        using(var b=RenderLayer(size)){
+            IntPtr dc=CreateCompatibleDC(IntPtr.Zero),bmp=IntPtr.Zero,prior=IntPtr.Zero;
+            try{
+                if(dc==IntPtr.Zero)return false;
+                bmp=b.GetHbitmap(Color.FromArgb(0));
+                prior=SelectObject(dc,bmp);
+                if(prior==IntPtr.Zero||prior==new IntPtr(-1))return false;
+                return UpdateLayeredWindow(Handle,IntPtr.Zero,ref where,ref size,dc,ref from,0,ref blend,2);
+            }finally{
+                if(prior!=IntPtr.Zero&&prior!=new IntPtr(-1))SelectObject(dc,prior);
+                if(bmp!=IntPtr.Zero)DeleteObject(bmp);
+                if(dc!=IntPtr.Zero)DeleteDC(dc);
+            }
+        }
+    }
     PerfReport sample=new PerfReport();
     float scale=1;
     internal PerfOverlay(PerfConfig c)
     {
         cfg=c;ShowInTaskbar=false;FormBorderStyle=FormBorderStyle.None;AutoScaleMode=AutoScaleMode.None;
         DoubleBuffered=true;StartPosition=FormStartPosition.Manual;BackColor=PerfConfig.ColorOf(c.Paper);
-        Opacity=c.Alpha/100d;TopMost=true;Text="工具箱 · 帧率监测";
+        TopMost=true;Text="工具箱 · 帧率监测";
     }
-    protected override void OnPaint(PaintEventArgs e){Hud.Draw(e.Graphics,ClientRectangle,cfg,sample,scale);}
+    protected override void OnPaintBackground(PaintEventArgs e){if(!cfg.TransparentBackground)base.OnPaintBackground(e);}
+    protected override void OnPaint(PaintEventArgs e){if(!cfg.TransparentBackground)Hud.Draw(e.Graphics,ClientRectangle,cfg,sample,scale);}
     internal void Place(IntPtr target,Rectangle area,PerfReport snapshot)
     {
         float next=GameWindow.Scale(target);
@@ -129,6 +193,15 @@ internal sealed class PerfOverlay : Form
         var pos=new Rectangle(area.Left+((cfg.Corner&1)==0?x:area.Width-size.Width-x),area.Top+(cfg.Corner<2?y:area.Height-size.Height-y),size.Width,size.Height);
         bool dirty=sample!=snapshot||scale!=next;scale=next;sample=snapshot;
         if(target!=GameWindow.GetForegroundWindow()){Hide();return;}
+        if(cfg.TransparentBackground){
+            if(!Visible||dirty||Bounds!=pos){
+                if(!Visible)Bounds=pos;
+                if(!PresentLayer(pos)){Hide();return;}
+                if(!Visible)Show();
+                SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x0013);
+            }
+            return;
+        }
         if(!Visible){Bounds=pos;Show();}
         if(Bounds!=pos||dirty)SetWindowPos(Handle,new IntPtr(-1),pos.X,pos.Y,size.Width,size.Height,0x0010);
         if(dirty)Invalidate();
@@ -175,6 +248,8 @@ internal sealed class PerfWorker
     IntPtr target;
     PresentTrace trace;
     PerfOverlay overlay;
+    readonly GameFit fit=new GameFit();
+    long lastFit;
     internal static double Age(long stamp){return stamp==0?double.PositiveInfinity:(Stopwatch.GetTimestamp()-stamp)*1000d/Stopwatch.Frequency;}
     void Run(Process owner,PerfConfig options,Guid token)
     {
@@ -211,7 +286,7 @@ internal sealed class PerfWorker
             };
             timer.Start();
             try{Application.Run();}
-            finally{overlay.Hide();sensors.Stop=true;hardware.Join(900);}
+            finally{fit.Dispose();overlay.Hide();sensors.Stop=true;hardware.Join(900);}
         }
     }
     static string Print(double n,string unit){return double.IsNaN(n)?"—":n.ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)+unit;}
@@ -239,10 +314,14 @@ internal sealed class PerfWorker
     void Tick()
     {
         var change=System.Threading.Interlocked.Exchange(ref updated,null);
-        if(change!=null){cfg=change;overlay.Style(cfg);target=IntPtr.Zero;rendered=checkedAt=0;}
+        if(change!=null){cfg=change;fit.Reset();overlay.Style(cfg);target=IntPtr.Zero;rendered=checkedAt=0;}
         IntPtr w;Rectangle r;bool include;
         int next=GameWindow.Find(ownerId,selfId,cfg,out w,out r,out include);
         bool changed=pid!=next||target!=w;
+        if(changed||Age(lastFit)>=650){
+            lastFit=Stopwatch.GetTimestamp();
+            fit.Update(cfg,w,next,next>0?GameWindow.CurrentPath:"",next>0 && GameFit.Exclusive());
+        }
         if(changed)
         {
             overlay.Hide();active=checkedAt=rendered=0;pid=next;target=w;
@@ -258,15 +337,18 @@ internal sealed class PerfWorker
             bool gpu=s.Pid==pid&&fresh&&s.ThreeD>=.10;
             if(pid>0 && (include || (!video && ((frames!=null&&frames[0]>=10)||gpu))))
                 active=Stopwatch.GetTimestamp();
-            activity=pid>0 && (include||(!video&&Age(active)<1250));
+            activity=pid>0 && (include||(cfg.DisplayMode==0&&!video&&Age(active)<1250));
             checkedAt=Stopwatch.GetTimestamp();
         }
+        bool desktop=cfg.DisplayMode==2 && !activity && !GameWindow.Blocked;
         if(activity && pid>0)overlay.Place(target,r,current);
+        else if(desktop && w!=IntPtr.Zero)overlay.Place(w,Screen.FromHandle(w).Bounds,current);
         else if(overlay.Visible)overlay.Hide();
         if(changed||current.Visible!=overlay.Visible||Age(reported)>=Math.Min(cfg.Refresh,1000))
         {
             current.Visible=overlay.Visible;
-            current.State=overlay.Visible?(include?"包含规则生效":current.Values[0]!="—"?"检测到帧提交":"检测到前台 3D 活动"):"等待前台游戏";
+            current.DisplayInfo=fit.Note;
+            current.State=desktop?"始终显示":overlay.Visible?(include?"包含规则生效":current.Values[0]!="—"?"检测到帧提交":"检测到前台 3D 活动"):"等待前台游戏";
             Console.WriteLine(PerfConfig.Encode(current));Console.Out.Flush();
             reported=Stopwatch.GetTimestamp();
         }

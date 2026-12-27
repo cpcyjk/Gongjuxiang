@@ -5,7 +5,7 @@ internal sealed class MetricsModule : IOptionalTool
     readonly PerfHost host=new PerfHost();
     public void Load(Package manifest,bool deploying)
     {
-        OptionalTool.Validate(manifest);
+        OptionalTool.Validate(manifest,manifest.version>=4);
         var defaults=new PerfConfig();
         for(int i=0;i<manifest.items.Length;i++)
         {
@@ -15,6 +15,7 @@ internal sealed class MetricsModule : IOptionalTool
         }
         host.Load(defaults.Validate(),deploying);
     }
+    public string DisplayNotice {get{return host.Last.DisplayInfo;}}
     public void Pulse(){host.Pulse();}
     public void Suspend(){host.Suspend();}
     public void Show(Form owner){PerfPanel.Show(owner,host);}

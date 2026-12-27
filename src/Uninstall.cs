@@ -24,7 +24,7 @@ static class Uninstall
     {
         key.SetValue("DisplayName", "工具箱");
         key.SetValue("DisplayIcon", "\"" + exe + "\",0");
-        key.SetValue("DisplayVersion", "1.1.1");
+        key.SetValue("DisplayVersion", "1.1.4");
         key.SetValue("InstallLocation", Path.GetDirectoryName(exe));
         key.SetValue("UninstallString", "\"" + exe + "\" " + Argument);
         key.SetValue("NoModify", 1, RegistryValueKind.DWord);

@@ -2,7 +2,7 @@
   "id": "gx-performance",
   "kind": "performance",
   "name": "性能监测",
-  "version": 1,
-  "description": "游戏帧率、温度和资源用量。",
+  "version": 5,
+  "description": "游戏监测、透明背景、可选文字描边与自动无边框。",
   "items": ["fps", "frame-ms", "-low-1", "cpu", "cpu-temp", "gpu", "gpu-temp", "ram", "-vram"]
 }
